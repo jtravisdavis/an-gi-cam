@@ -346,6 +346,16 @@ body{font-size:16.5px}h2{font-size:22px;font-weight:700}.vt{font-size:32px}.bran
 #datenav button{min-width:44px;min-height:44px;border:0;border-radius:999px;background:rgba(18,14,46,.38);color:#fff;font-size:20px;padding:0}#datenav #dlabel{font-size:15px;font-weight:600;padding:0 16px}
 .bkrow{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line);font-size:15px}.bkrow:first-of-type{margin-top:10px}.bkrow button{flex:0 1 auto}
 #bkrem{margin-bottom:14px}
+
+/* Travel day: one switch on Today */
+.trv{display:flex;align-items:center;gap:12px;width:calc(100% - 32px);box-sizing:border-box;min-height:56px;margin-top:14px;padding:8px 14px;text-align:left;border-radius:var(--rad);line-height:1.3}
+.trv[hidden]{display:none}.trv svg{width:22px;height:22px;flex:none;fill:currentColor}
+.trv span{flex:1}.trv b{display:block;font-size:16px}.trv small{display:block;font-size:13px;color:var(--mut)}
+.trv i{flex:none;width:44px;height:26px;border-radius:13px;background:var(--mut);position:relative;transition:background .15s}
+.trv i::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s}
+.trv[aria-checked=true]{background:var(--wash2);border-color:var(--pri)}.trv[aria-checked=true] i{background:var(--pri)}.trv[aria-checked=true] i::after{transform:translateX(18px)}
+@media(prefers-reduced-motion:reduce){.trv i,.trv i::after{transition:none}}
+.dcell{position:relative}.dcell .pl{position:absolute;top:4px;right:3px;width:11px;height:11px;fill:var(--pri)}
 </style>
 <header class="bar pad" id="bar"><div class="wrap">
   <div class="brand" id="brand"></div>
@@ -362,12 +372,12 @@ body{font-size:16.5px}h2{font-size:22px;font-weight:700}.vt{font-size:32px}.bran
 
 <main>
 <section class="top pad view" id="v-today"><div class="wrap layout">
-    <div class="tripbar" id="tripbar" hidden></div>
     <div class="card" id="herocard">
       <div id="hero"></div>
       <div class="nav" id="datenav"><button id="prev" aria-label="Previous day">‹</button><button id="dlabel" hidden>Today</button><button id="next" aria-label="Next day">›</button></div>
       <div class="mac" id="macros"></div>
             <div class="train"><div class="trh"><b>Training</b><span id="trsum"></span></div><div class="sp5" id="trsp"></div><div id="trdur" hidden></div><button type="button" class="lk" id="trmore"></button></div>
+      <button type="button" class="trv" id="trv" role="switch" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg><span><b>Travel day</b><small id="trv_s"></small></span><i aria-hidden="true"></i></button>
     </div>
     <div class="card" id="logcard">
       <div id="ai" hidden>
@@ -480,12 +490,12 @@ body{font-size:16.5px}h2{font-size:22px;font-weight:700}.vt{font-size:32px}.bran
     </form></details>
   </div>
   <div class="card">
-    <h2>Units and travel</h2>
+    <h2>Units and home</h2>
     <form id="pf" autocomplete="off">
       <label>Weight in<select id="p_units"><option value="lb">Pounds</option><option value="kg">Kilograms</option></select></label>
       <label>Home time zone<select id="p_tz"></select></label>
     </form>
-    <div id="triplist"></div>
+    <p class="hint">On a travel day away from your home time zone, photo estimates use local dishes and portions.</p>
   </div>
   <div class="card">
     <h2>Your data</h2>
@@ -642,25 +652,50 @@ function learn(mon){
   return{m:Math.round(Math.max(1400,s0+Math.max(-700,Math.min(700,(raw-s0)*w)))/25)*25,days:use.length,weighs:ks.length,slope:slope*7}}
 function maint(d){const mon=ymd(monday(parse(d)));if(mCache[mon])return mCache[mon];let r=null,k=mon;for(let i=0;i<26&&!r;i++,k=addDays(k,-7)){if(!(k in oCache))oCache[k]=learn(k);r=oCache[k]}
   return mCache[mon]=r?{...r,learned:true}:{m:startM(),learned:false}}
-/* A splurge can be smoothed out: a small amount off each of the next days, never on a long training day. */
+/* Eating over target is balanced out with a small amount off each of the next days, never on a long training day or a
+   travel day. After travel days it starts by itself; a splurge at home is offered first (prefs.flow). */
 const longDay=d=>sessions(d).filter(s=>s.sport!=='lift'&&s.sport!=='walk').reduce((a,s)=>a+num(s.min),0)>=75;
-let eCache=null;
-function easeMap(){if(eCache)return eCache;eCache={};const f=prefs.flow;if(f&&f.per>0){let left=num(f.total),d=f.from;const end=f.stop||'9999';for(let i=0;i<60&&left>0&&d<end;i++,d=addDays(d,1)){if(longDay(d))continue;const x=Math.min(f.per,left);eCache[d]=x;left-=x}}return eCache}
+const fullTg=d=>shiftTg(dayBase(d),extra(d));
+// The most that comes off in a day: a tenth of the day's calories, 250 at most, and never below 1,500.
+const easeCap=d=>{const k=num(fullTg(d).kcal);return Math.max(0,Math.min(250,Math.floor(k*.1/25)*25,k-1500))};
+let eCache=null,aCache={};
+function easeMap(){
+  if(eCache)return eCache;const e=eCache={},today=ymd(new Date());aCache={};
+  const f=prefs.flow;
+  if(f&&f.per>0){let left=num(f.total),d=f.from;const end=f.stop||'9999';for(let i=0;i<60&&left>0&&d<end;i++,d=addDays(d,1)){if(longDay(d)||tripOn(d))continue;const x=Math.min(f.per,left);e[d]=x;left-=x}}
+  const list=trips.list||[];if(!list.length)return e;
+  // Walk forward from the first travel day: add up what each run of travel days went over, then pay it back.
+  let d=list.reduce((m,t)=>t.from<m?t.from:m,today),run=0,last='',marked='',owed=0,per=0,ready='';const floor=addDays(today,-400);if(d<floor)d=floor;
+  for(;d<=today||owed>0;d=addDays(d,1)){
+    const t=tripOn(d);
+    if(t){if(d>today)break;const s=totals(d),k=num(fullTg(d).kcal);if(k&&s.n&&s.kcal>=k*.5)run+=s.kcal-k;last=d;if((t.at||t.from)>marked)marked=t.at||t.from;continue}
+    if(last){
+      if(d>today)break;
+      // Days marked late start the balancing on the day they were marked, so finished days keep the target they had.
+      const from=marked>d?marked:d;
+      if(run>=500&&daysBetween(last,from)<=14){owed+=run;ready=from}
+      run=0;last='';marked='';const cap=easeCap(d);owed=Math.min(owed,cap*14);per=Math.min(cap,Math.max(100,Math.ceil(owed/7/25)*25))}
+    if(prefs.trip_ok===d)owed=0;
+    if(!(owed>0)||d<ready||longDay(d))continue;
+    const x=Math.min(per,owed,Math.max(0,easeCap(d)-(e[d]||0)));
+    if(x>0){e[d]=(e[d]||0)+x;aCache[d]=x}
+    owed-=x;if(daysBetween(ready,d)>45)owed=0}
+  return e}
 const ease=d=>easeMap()[d]||0;
 const autoP=()=>num(tgBase.p_lo)||(lastW()?r5(lastW()*1.6):0),autoF=()=>num(tgBase.f_hi)||(lastW()?r5(lastW()):0);
 const dayBase=d=>{const m=maint(d).m;return m?{...tgOf(Math.max(1500,m+goalOn(d)),autoP(),autoF()).o}:tgOf(0,num(tgBase.p_lo),num(tgBase.f_hi)).o};
-const effTg=d=>{const b=shiftTg(dayBase(d),extra(d));return ease(d)?shiftTg(b,-ease(d)):b};
+const effTg=d=>{const b=fullTg(d);return ease(d)?shiftTg(b,-ease(d)):b};
 function totals(date){const t={kcal:0,p:0,c:0,f:0,n:0};(byDate[date]||[]).forEach(m=>{t.kcal+=num(m.kcal);t.p+=num(m.protein);t.c+=num(m.carbs);t.f+=num(m.fat);t.n++});return t}
 // A day counts toward averages once it holds at least half its target, so a half-logged travel day does not drag them down.
 const counts=(d,t)=>t.n&&t.kcal>=(num(effTg(d).kcal)||1600)*.5;
 const sinceDay=()=>[addDays(ymd(new Date()),-14),prefs.flow_ok||'',(prefs.flow&&prefs.flow.from)||''].sort().pop();
 // How far the last two weeks ran from target, not counting what was already smoothed or let go.
-function balance(){const today=ymd(new Date());let over=0,n=0,miss=0,top=0;for(let d=sinceDay();d<today;d=addDays(d,1)){const t=totals(d),e=num(effTg(d).kcal);if(e&&counts(d,t)){over+=t.kcal-e;top=Math.max(top,t.kcal-e);n++}else miss++}return{over,n,miss,top}}
+function balance(){const today=ymd(new Date());let over=0,n=0,miss=0,top=0;for(let d=sinceDay();d<today;d=addDays(d,1)){if(tripOn(d))continue;const t=totals(d),e=num(effTg(d).kcal);if(e&&counts(d,t)){over+=t.kcal-e;top=Math.max(top,t.kcal-e);n++}else miss++}return{over,n,miss,top}}
 const flowOn=()=>{const m=easeMap(),t=ymd(new Date());return Object.keys(m).filter(d=>d>=t)};
 function renderFlow(isT){
   const el=$('flow'),b=balance(),on=flowOn(),K=num(tg.kcal);let h='';
   const plans=[7,14,21].map(n=>({n,per:Math.ceil(b.over/n/25)*25})).filter(p=>p.per<=250).slice(0,2);
-  if(isT&&K&&on.length)h='<span><b>Smoothing out a splurge</b><small>'+(ease(cur)?fmt(ease(cur))+' cal less today, ':'Nothing off today, it is a long training day. ')+on.length+(on.length===1?' day':' days')+' to go</small></span><button class="x" data-flow="stop">Stop</button>';
+  if(isT&&K&&on.length&&!tripOn(cur))h='<span><b>'+(on.some(d=>aCache[d])?'Balancing out your trip':'Smoothing out a splurge')+'</b><small>'+(ease(cur)?fmt(ease(cur))+' cal less today, ':'Nothing off today, it is a long training day. ')+on.length+(on.length===1?' day':' days')+' to go</small></span><button class="x" data-flow="stop">Stop</button>';
   else if(isT&&K&&!tripOn(cur)&&b.over>=900&&b.top>=400)h='<span><b>'+fmt(b.over)+' cal over since '+dshort(sinceDay()<addDays(cur,-13)?addDays(cur,-14):sinceDay())+'</b><small>'+(b.over<3500?'That is under a pound, even if all of it stuck.':'About '+(b.over/3500).toFixed(1)+' lb if all of it stuck.')+' A bigger jump on the scale is mostly water and goes in a few days.'+(b.miss>1?' '+b.miss+' days were not logged.':'')+'</small></span><div class="fb">'+(plans.length?plans:[{n:Math.ceil(b.over/250),per:250}]).map(p=>'<button data-flow="'+p.per+'">'+p.per+' less for '+p.n+' days</button>').join('')+'<button class="x" data-flow="ok">Let it go</button></div>';
   else if(K&&b.n>=3){const a=b.over/b.n;h='<span>'+(Math.abs(a)<120?'<b>In the flow</b>':'<b>'+fmt(Math.abs(a))+' a day '+(a>0?'over':'under')+'</b>')+' <small>across your last '+b.n+' full days'+(a<-300?'. Eat up, training needs it.':'')+'</small></span>'}
   el.innerHTML=h;el.hidden=!h}
@@ -697,15 +732,19 @@ function renderTrain(){const h=sessions(cur),x=extra(cur),a=num((days[cur]||{}).
 const nowTz=()=>Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
 const tzCity=z=>String(z||'').split('/').pop().replace(/_/g,' ');
 const offAt=(z,d)=>{try{const p=new Intl.DateTimeFormat('en-US',{timeZone:z,hour12:false,year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric'}).formatToParts(d).reduce((o,x)=>(o[x.type]=+x.value,o),{});return Math.round((Date.UTC(p.year,p.month-1,p.day,p.hour%24,p.minute)-d)/6e4)}catch(e){return 0}};
+// Travel is marked a day at a time, with one tap on Today. The place comes from the phone's clock.
+const awayAt=()=>{const z=nowTz(),n=new Date();return Math.abs(offAt(z,n)-offAt(prefs.home_tz||z,n))>1?tzCity(z):''};
 function renderTrip(){
-  const el=$('tripbar'),today=ymd(new Date()),z=nowTz(),home=prefs.home_tz||z,t=tripOn(today),away=Math.abs(offAt(z,new Date())-offAt(home,new Date()))>1;let h='';
-  if(cur===today&&t)h='<span>'+esc(t.place||'Travelling')+', day '+(daysBetween(t.from,today)+1)+(away?'<small>'+new Date().toLocaleTimeString('en-US',{timeZone:home,weekday:'short',hour:'numeric',minute:'2-digit'})+' at home</small>':'')+'</span><button class="x" data-trip="end">End trip</button>';
-  else if(cur===today&&away&&prefs.tz_ok!==z)h='<span>Your phone is on '+esc(tzCity(z))+' time. On a trip?</span><button data-trip="start">Start trip</button><button class="x" data-trip="no">No</button>';
-  el.innerHTML=h;el.hidden=!h;
-  $('triplist').innerHTML='<h2 style="margin:16px 0 4px">Trips</h2>'+((trips.list||[]).slice().reverse().map(t=>'<div class="trow"><span>'+esc(t.place||'Trip')+' <small>'+dshort(t.from)+(t.to?' to '+dshort(t.to):', now')+'</small></span><button class="x" data-tripdel="'+esc(t.from)+'">Remove</button></div>').join('')||'<p class="hint">Start one here or when your phone changes time zone. Estimates then use local dishes, and trip days are marked in History.</p>')+(tripOn(today)?'':'<form id="tripf"><label class="wide">Where to<input id="trip_p" autocomplete="off" placeholder="Tokyo"></label><button class="wide" type="submit">Start trip today</button></form>')}
+  const today=ymd(new Date()),isT=cur===today,t=tripOn(cur),el=$('trv');el.hidden=cur>today;el.setAttribute('aria-checked',String(!!t));
+  $('trv_s').textContent=t?(isT?'Enjoy it. Anything over balances out after the trip.':'Marked in History.'):!isT?'Tap to mark '+dshort(cur)+'.':tripOn(addDays(today,-1))?(ease(cur)?fmt(ease(cur))+' cal less today to balance out. ':'')+'Still away? Tap.':ease(cur)&&aCache[cur]?fmt(ease(cur))+' cal less today, balancing out your trip.':awayAt()?'Your phone is on '+awayAt()+' time. Away? Tap.':'Away today? Tap.'}
 const saveTrips=()=>db.doc('settings/trips').set(trips).catch(fail);
-const startTrip=place=>{const today=ymd(new Date());trips={list:[...(trips.list||[]).filter(t=>t.from!==today),{from:today,place:String(place||'').slice(0,40)}]};saveTrips();render();say('Trip started.')};
-const tripOn=d=>(trips.list||[]).find(t=>t.from<=d&&(!t.to||d<=t.to))||null;
+function setTravel(d,on){
+  const today=ymd(new Date()),out=[];
+  // Taking a day out of a longer trip leaves the days on either side.
+  (trips.list||[]).forEach(t=>{const to=t.to||today;if(d<t.from||d>to){out.push(t);return}if(t.from<d)out.push({...t,to:addDays(d,-1)});if(d<to)out.push({...t,from:addDays(d,1),to})});
+  if(on)out.push({from:d,to:d,at:today,place:d===today?awayAt():''});
+  trips={list:out.sort((a,b)=>a.from<b.from?-1:1)};saveTrips();render();say(on?(d===today?'Today is':dshort(d)+' is')+' a travel day.':'Travel day removed.')}
+const tripOn=d=>(trips.list||[]).find(t=>t.from<=d&&d<=(t.to||ymd(new Date())))||null;
 const foodCtx=()=>{const vf=foods.map(f=>'- '+f.name+' | '+f.serving+' | '+f.kcal+' kcal, P '+f.protein+', C '+f.carbs+', F '+f.fat).join('\n'),sv=saved.slice(0,20).map(m=>'- '+m.name+': '+m.items+' | '+m.kcal+' kcal, P '+m.protein+', C '+m.carbs+', F '+m.fat).join('\n');return'VERIFIED FOODS:\n'+(vf||'none')+'\n\nSAVED MEALS:\n'+(sv||'none')};
 const placeCtx=d=>{const t=tripOn(d);return t&&t.place?'\nThey are travelling in '+t.place+'. Use local dishes and local portion sizes when the food fits.':''};
 const SHAPE='{"name":"short meal name, e.g. Chicken rice bowl","items":[{"name":"Grilled chicken thigh","portion":"1 piece, about 120 g","kcal":250,"protein":29,"carbs":0,"fat":14,"verified":false}],"note":"one short sentence on the biggest uncertainty, or empty"}';
@@ -801,6 +840,7 @@ function go(v,push){
   if(v==='history')drawAll();
 }
 const monday=d=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()-((x.getDay()+6)%7));return x};
+const PLANE='<svg class="pl" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>';
 function renderHistory(){
   const today=ymd(new Date()),m0=ymd(monday(new Date())),first=meals.reduce((a,m)=>okDate(m.date)&&m.date<a?m.date:a,today);let h='';
   const span=Math.round(daysBetween(ymd(monday(parse(first))),m0)/7)+1,nW=Math.max(1,Math.min(wkN,span));
@@ -809,7 +849,7 @@ function renderHistory(){
     const full=ds.filter(k=>k<today).map(k=>({t:totals(k),k})).filter(x=>counts(x.k,x.t)),n=full.length,av=f=>full.reduce((a,x)=>a+x.t[f],0)/n,mn=ds.reduce((a,k)=>a+sessions(k).reduce((b,s)=>b+num(s.min),0),0);
     h+='<div class="card"><div class="wkh"><b>'+(w===0?'This week':w===1?'Last week':esc(dshort(ds[0])+' to '+dshort(ds[6])))+'</b><span>'+(n?'avg '+fmt(av('kcal'))+' cal, P '+fmt(av('p')):(w===0?'No full days yet':'Nothing logged'))+(mn?', trained '+mins(mn):'')+'</span></div><div class="wk7">'+
       ds.map((k,i)=>{const t=totals(k),e=num(effTg(k).kcal)||2600,r=t.kcal/e,d=parse(k),m=sessions(k).reduce((a,s)=>a+num(s.min),0),tp=tripOn(k);
-        return '<button class="dcell'+(k===cur?' sel':'')+(k===today?' tod':'')+(tp&&k<=today?' trip':'')+'" data-day="'+k+'"'+(k>today?' disabled':'')+' aria-label="'+esc(d.toLocaleDateString('en-US',{weekday:'long',day:'numeric',month:'long'})+(t.n?', '+fmt(t.kcal)+' cal':', nothing logged')+(m?', trained '+mins(m):'')+(tp?', '+(tp.place||'trip'):''))+'"><span>'+'MTWTFSS'[i]+'</span><b>'+d.getDate()+'</b><span class="vb"><i style="height:'+Math.min(100,r*100).toFixed(0)+'%"></i></span><span class="kc">'+(t.n?fmt(t.kcal):'–')+'</span><span class="tm">'+(m?m+'m':'')+'</span></button>'}).join('')+'</div></div>';
+        return '<button class="dcell'+(k===cur?' sel':'')+(k===today?' tod':'')+(tp&&k<=today?' trip':'')+'" data-day="'+k+'"'+(k>today?' disabled':'')+' aria-label="'+esc(d.toLocaleDateString('en-US',{weekday:'long',day:'numeric',month:'long'})+(t.n?', '+fmt(t.kcal)+' cal':', nothing logged')+(m?', trained '+mins(m):'')+(tp?', travel day':''))+'">'+(tp&&k<=today?PLANE:'')+'<span>'+'MTWTFSS'[i]+'</span><b>'+d.getDate()+'</b><span class="vb"><i style="height:'+Math.min(100,r*100).toFixed(0)+'%"></i></span><span class="kc">'+(t.n?fmt(t.kcal):'–')+'</span><span class="tm">'+(m?m+'m':'')+'</span></button>'}).join('')+'</div></div>';
   }
   $('weeks').innerHTML=h;
   $('morewk').hidden=span<=wkN;
@@ -1045,7 +1085,7 @@ $('trdur').addEventListener('click',e=>{const b=e.target.closest('button');if(!b
   if(ds.du){const m=+ds.du,w=burn(trPick,m,tr.eff),s={sport:trPick,min:m,eff:tr.eff,burn:w,add:Math.round(w*eat()/10)*10};trPick='';setSes(cur,[...sessions(cur).filter(x=>x.sport!==s.sport),s]);const T=effTg(cur);say(sesText(s)+': '+(cur===ymd(new Date())?'today':dshort(cur))+(range(T,'kcal')?' is '+rtxt(range(T,'kcal'))+' cal'+(range(T,'c')?', '+rtxt(range(T,'c'))+' g carbs':''):' is saved')+'.')}});
 $('trmore').onclick=openTr;
 $('flow').addEventListener('click',e=>{const a=(e.target.closest('button')||{dataset:{}}).dataset.flow;if(!a||!need())return;const today=ymd(new Date());
-  if(a==='stop')prefs={...prefs,flow:{...prefs.flow,stop:today},flow_ok:today};else if(a==='ok')prefs={...prefs,flow_ok:today};else prefs={...prefs,flow:{from:today,total:Math.round(balance().over),per:+a}};
+  if(a==='stop')prefs={...prefs,...(prefs.flow?{flow:{...prefs.flow,stop:today}}:{}),trip_ok:today,flow_ok:today};else if(a==='ok')prefs={...prefs,flow_ok:today};else prefs={...prefs,flow:{from:today,total:Math.round(balance().over),per:+a}};
   savePrefs();render();say(a==='ok'?'Done. Back to your normal day.':a==='stop'?'Stopped. Back to your normal day.':'Set. Long training days are left alone.')});
 $('bump').addEventListener('click',e=>{const b=e.target.closest('[data-b]');if(!b||!need())return;const today=ymd(new Date()),v=b.dataset.b==='0'?0:Math.max(-500,Math.min(500,goalOn(today)+num(b.dataset.b)));prefs={...prefs,goals:[...(prefs.goals||[]).filter(g=>g.from!==today),{from:today,v}]};savePrefs();render()});
 $('trn').addEventListener('click',e=>{const b=e.target.closest('button,[data-trclose]');if(!b)return;const ds=b.dataset;
@@ -1057,11 +1097,7 @@ $('trn').addEventListener('click',e=>{const b=e.target.closest('button,[data-trc
   else if(b.id==='tr_go'){const s=mkSes();setSes(cur,[...sessions(cur),s]);closeTr();say(sesText(s)+' added, +'+fmt(s.add)+' kcal.')}});
 $('tr_rng').addEventListener('input',()=>{tr.min=num($('tr_rng').value);renderTr()});
 $('tr_kc').addEventListener('input',renderTr);
-$('tripbar').addEventListener('click',e=>{const a=(e.target.dataset||{}).trip;if(!a||!need())return;const today=ymd(new Date());
-  if(a==='start')startTrip(tzCity(nowTz()));if(a==='no'){prefs={...prefs,tz_ok:nowTz()};savePrefs();render()}
-  if(a==='end'){trips={list:trips.list.map(t=>t===tripOn(today)?{...t,to:today>t.from?addDays(today,-1):today}:t)};prefs={...prefs,tz_ok:nowTz()};if(tripOn(today))trips={list:trips.list.filter(t=>t.from!==today)};saveTrips();savePrefs();render();say('Trip ended.')}});
-$('triplist').addEventListener('click',e=>{const b=e.target,f=(b.dataset||{}).tripdel;if(!f||!need())return;if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Tap again';return}trips={list:trips.list.filter(t=>t.from!==f)};saveTrips();render()});
-$('triplist').addEventListener('submit',e=>{e.preventDefault();if(need())startTrip($('trip_p').value.trim())});
+$('trv').addEventListener('click',()=>{if(need())setTravel(cur,!tripOn(cur))});
 $('p_tz').innerHTML=[...new Set([nowTz(),...(Intl.supportedValuesOf?Intl.supportedValuesOf('timeZone'):[])])].sort().map(z=>'<option value="'+z+'">'+esc(tzCity(z)+' ('+z.split('/')[0]+')')+'</option>').join('');
 $('p_units').addEventListener('change',()=>{if(!need())return;prefs={...prefs,units:$('p_units').value};savePrefs();$('p_units').blur();render()});
 $('p_tz').addEventListener('change',()=>{if(!need())return;prefs={...prefs,home_tz:$('p_tz').value};savePrefs();$('p_tz').blur();render()});
