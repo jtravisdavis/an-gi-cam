@@ -1,7 +1,7 @@
 // Ăn Gì service worker: makes the app open offline and pick up new versions on their own.
 // The page (index.html) is fetched fresh whenever there is a connection; everything else is
 // addressed by content hash, so it is served from the cache and never goes stale.
-const VERSION = "75a8b1507d91";
+const VERSION = "12be8de8e5f0";
 const SHELL = ["./index.html","./shim.js?v=8a055b9696","./fonts/fonts.css?v=954f4b1581","./manifest.webmanifest","./fonts/gabarito.woff2","./icon-192.png?v=84cd14a614","./icon-512.png?v=eb93577309","./favicon.png?v=43a8a8f79a","./apple-touch-icon.png?v=86500133b6"];
 const CACHE = 'angicam-' + VERSION;
 const PAGE = './index.html';
