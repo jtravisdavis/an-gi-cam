@@ -1094,7 +1094,7 @@ $('trn').addEventListener('click',e=>{const b=e.target.closest('button,[data-trc
   else if(b.id==='tr_dn'||b.id==='tr_up'){tr.min=Math.max(5,Math.min(600,tr.min+(b.id==='tr_up'?5:-5)));renderTr()}
   else if(ds.srm!==undefined)setSes(cur,sessions(cur).filter((_,i)=>i!==+ds.srm))
   else if(ds.adj)setSes(cur,sessions(cur),Math.max(-1000,Math.min(2000,num((days[cur]||{}).adj)+num(ds.adj))))
-  else if(b.id==='tr_go'){const s=mkSes();setSes(cur,[...sessions(cur),s]);closeTr();say(sesText(s)+' added, +'+fmt(s.add)+' kcal.')}});
+  else if(b.id==='tr_go'){const s=mkSes();setSes(cur,[...sessions(cur),s]);closeTr();say(sesText(s)+' added, +'+fmt(s.add)+' cal.')}});
 $('tr_rng').addEventListener('input',()=>{tr.min=num($('tr_rng').value);renderTr()});
 $('tr_kc').addEventListener('input',renderTr);
 $('trv').addEventListener('click',()=>{if(need())setTravel(cur,!tripOn(cur))});
