@@ -1,14 +1,14 @@
 {
- "name": "Ăn Gì Cam",
- "short_name": "Ăn Gì Cam",
+ "name": "Eat&Flow",
+ "short_name": "Eat&Flow",
  "description": "Meal and macro log",
  "start_url": "./",
  "scope": "./",
  "id": "./",
  "display": "standalone",
  "orientation": "any",
- "background_color": "#d7eedf",
- "theme_color": "#d7eedf",
+ "background_color": "#ffd9c2",
+ "theme_color": "#ffd9c2",
  "icons": [
   {
    "src": "icon-192.png",

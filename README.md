@@ -1,5 +1,5 @@
-# Ăn Gì Cam
+# Eat&Flow
 
-A meal and macro log that runs in the browser. Your log is stored on your own device. Sync between devices is optional and goes through a private GitHub repository that you own; nothing is kept on any other server.
+A meal, macro and training log for two people on one phone. Built files only.
 
-This repository holds the built web app that GitHub Pages serves. Add it to a phone's home screen to use it like an app.
+Each log stays on the phone. No food data, targets or keys belong in this repository.
